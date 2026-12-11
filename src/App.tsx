@@ -17,6 +17,7 @@ import { WordManagerModal } from './components/WordManagerModal';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { MonetizationModal } from './components/MonetizationModal';
 import { GameSetupModal } from './components/GameSetupModal';
+import { TranslatePractice } from './components/TranslatePractice';
 import { EchoVoiceRecorder } from './components/EchoVoiceRecorder';
 
 export const App: React.FC = () => {
@@ -73,6 +74,7 @@ export const App: React.FC = () => {
   } = useModalManager();
 
   // Vocabulary stats & list filter
+  const [isTranslateOpen, setIsTranslateOpen] = useState(false);
   const [filterMastery, setFilterMastery] = useState<'all' | 'mastered' | 'learning' | 'new'>('all');
 
   // Loading state if active profile not ready
@@ -156,6 +158,11 @@ export const App: React.FC = () => {
 
         {/* Section 2: Mẫu câu giao tiếp (Tạm thời ẩn hoàn toàn theo chỉ đạo người dùng, chỉ giữ phần từ vựng) */}
 
+        <button onClick={() => setIsTranslateOpen(true)} className="w-full text-left p-4 rounded-3xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md active:scale-[0.99] transition">
+          <div className="text-lg font-black">🌐 Dịch & Luyện đọc tiếng Anh</div>
+          <div className="text-xs opacity-90">Nhập câu tiếng Việt → AI dịch → đọc to, Gemini Live chấm điểm phát âm</div>
+        </button>
+
         {/* Section 3: Game Kingdoms */}
         <GameKingdomsSection onSelectGame={openSingleGameSetup} />
 
@@ -164,6 +171,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Global Modals */}
+      <TranslatePractice isOpen={isTranslateOpen} onClose={() => setIsTranslateOpen(false)} />
       <ProfileModal
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
