@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Languages, Mic, Square, Volume2, Settings, X, Loader2, RotateCcw } from 'lucide-react';
 import {
   Tone, TranslateResult, SpeakingScore, PcmRecorder,
-  translateViToEn, scoreSpeakingLive,
+  translateViToEn, scoreSpeakingLive, speakVi,
   getStoredKey, setGeminiKey, getLiveModel, setLiveModel,
 } from '../services/geminiLive';
 
@@ -51,22 +51,31 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   const grade = async (audio: string) => {
     if (!result) return;
     setError(''); setBusy('score');
-    try { setScore(await scoreSpeakingLive(audio, result.english)); }
+    try {
+      const sc = await scoreSpeakingLive(audio, result.english);
+      setScore(sc);
+      speakVi(`${sc.score} điểm. ${sc.feedbackVi} ${sc.tipVi}`);
+    }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(null); }
   };
 
+  const finishRec = async () => {
+    if (!recRef.current) return;
+    const r = recRef.current;
+    recRef.current = null;
+    setRecording(false);
+    const res = await r.stop();
+    if (!res.speechDetected) { setError('Chưa nghe thấy giọng bạn, bấm micro và nói lại nhé.'); return; }
+    lastAudio.current = res.base64;
+    await grade(res.base64);
+  };
+
   const toggleRec = async () => {
-    if (recording) {
-      setRecording(false);
-      const audio = await recRef.current!.stop();
-      lastAudio.current = audio;
-      await grade(audio);
-      return;
-    }
+    if (recording) { await finishRec(); return; }
     try {
-      setScore(null); setError('');
-      recRef.current = new PcmRecorder();
+      setScore(null); setError(''); window.speechSynthesis.cancel();
+      recRef.current = new PcmRecorder({ autoStop: true, onAutoStop: () => { void finishRec(); } });
       await recRef.current.start();
       setRecording(true);
     } catch { setError('Không truy cập được micro. Hãy cho phép quyền micro.'); }
@@ -122,7 +131,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
               <button onClick={toggleRec} disabled={busy === 'score'} className={`w-20 h-20 rounded-full text-white flex items-center justify-center shadow-lg ${recording ? 'bg-rose-600 animate-pulse' : 'bg-gradient-to-br from-indigo-600 to-violet-600'} disabled:opacity-50`}>
                 {busy === 'score' ? <Loader2 className="w-8 h-8 animate-spin" /> : recording ? <Square className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
               </button>
-              <p className="text-xs font-bold text-slate-600">{recording ? '🔴 Đang thu... bấm lại để chấm điểm' : busy === 'score' ? 'Gemini Live đang chấm...' : 'Bấm micro đọc câu trên'}</p>
+              <p className="text-xs font-bold text-slate-600">{recording ? '🔴 Đang nghe... cứ nói, nói xong app tự chấm' : busy === 'score' ? 'Gemini Live đang chấm...' : 'Bấm micro đọc câu trên'}</p>
             </div>
           </div>
         )}
@@ -135,6 +144,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
             <p className="text-sm"><b className="text-rose-700">Lỗi:</b> {score.mistakes}</p>
             <p className="text-sm text-slate-800">{score.feedbackVi}</p>
             <p className="text-sm text-indigo-700">💡 {score.tipVi}</p>
+            <button onClick={() => speakVi(`${score.score} điểm. ${score.feedbackVi} ${score.tipVi}`)} className="px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold flex items-center gap-1"><Volume2 className="w-4 h-4" /> Nghe nhận xét</button>
           </div>
         )}
 

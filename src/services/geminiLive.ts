@@ -68,25 +68,66 @@ export interface SpeakingScore {
   tipVi: string;
 }
 
-/** Ghi âm PCM 16kHz mono (Int16) bằng Web Audio. */
+export interface PcmResult {
+  base64: string;
+  wavBlob: Blob;
+  speechDetected: boolean;
+}
+
+export interface RecorderOptions {
+  /** Tự dừng khi nhận diện người nói đã nói xong (rảnh tay). */
+  autoStop?: boolean;
+  onAutoStop?: () => void;
+  silenceMs?: number; // im lặng bao lâu sau khi nói thì dừng
+  noSpeechMs?: number; // không ai nói thì dừng sau
+  maxMs?: number;
+}
+
+/** Ghi âm PCM 16kHz mono (Int16) bằng Web Audio, có VAD tự dừng khi nói xong. */
 export class PcmRecorder {
   private ctx?: AudioContext;
   private stream?: MediaStream;
   private proc?: ScriptProcessorNode;
   private chunks: Float32Array[] = [];
+  private speechDetected = false;
+  private fired = false;
+  constructor(private opts: RecorderOptions = {}) {}
 
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     this.ctx = new AudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
-    this.proc.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    const silenceMs = this.opts.silenceMs ?? 1200;
+    const noSpeechMs = this.opts.noSpeechMs ?? 8000;
+    const maxMs = this.opts.maxMs ?? 20000;
+    const t0 = performance.now();
+    let lastVoice = 0;
+    let voiceMs = 0;
+    let floor = 0;
+    let calib = 0;
+    this.proc.onaudioprocess = (e) => {
+      const data = new Float32Array(e.inputBuffer.getChannelData(0));
+      this.chunks.push(data);
+      if (!this.opts.autoStop || this.fired) return;
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      const now = performance.now();
+      if (calib < 4) { floor = Math.max(floor, rms); calib++; return; } // ~0.35s đầu: đo tiếng ồn nền
+      const threshold = Math.max(0.02, floor * 2.5);
+      const dur = (data.length / (this.ctx?.sampleRate ?? 48000)) * 1000;
+      if (rms > threshold) { voiceMs += dur; lastVoice = now; if (voiceMs > 150) this.speechDetected = true; }
+      const elapsed = now - t0;
+      const done = this.speechDetected ? now - lastVoice > silenceMs : elapsed > noSpeechMs;
+      if (done || elapsed > maxMs) { this.fired = true; this.opts.onAutoStop?.(); }
+    };
     src.connect(this.proc);
     this.proc.connect(this.ctx.destination);
   }
 
-  /** Dừng và trả về base64 PCM16 @16kHz. */
-  async stop(): Promise<string> {
+  async stop(): Promise<PcmResult> {
     const rate = this.ctx?.sampleRate ?? 48000;
     this.proc?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -100,14 +141,33 @@ export class PcmRecorder {
     const outLen = Math.floor(all.length / ratio);
     const pcm = new Int16Array(outLen);
     for (let i = 0; i < outLen; i++) {
-      const s = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)]));
-      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      const v = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)]));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
     }
     const bytes = new Uint8Array(pcm.buffer);
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
+    // WAV để phát lại giọng người học
+    const wav = new ArrayBuffer(44 + bytes.length);
+    const dv = new DataView(wav);
+    const w = (off: number, str: string) => { for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + bytes.length, true); w(8, 'WAVE'); w(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, 'data'); dv.setUint32(40, bytes.length, true);
+    new Uint8Array(wav, 44).set(bytes);
+    return { base64: btoa(bin), wavBlob: new Blob([wav], { type: 'audio/wav' }), speechDetected: this.speechDetected };
   }
+}
+
+/** Đọc to nhận xét bằng giọng tiếng Việt. */
+export function speakVi(text: string) {
+  if (!('speechSynthesis' in window) || !text) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'vi-VN';
+  u.rate = 1;
+  window.speechSynthesis.speak(u);
 }
 
 /** Tự dò model Live khả dụng của API key (hỗ trợ bidiGenerateContent). */
@@ -128,7 +188,7 @@ async function discoverLiveModel(key: string): Promise<string> {
 }
 
 /** Chấm phát âm bằng Gemini Live: gửi audio + câu mẫu qua WebSocket, nhận JSON dạng text. */
-export async function scoreSpeakingLive(pcmBase64: string, target: string): Promise<SpeakingScore> {
+export async function scoreSpeakingLive(pcmBase64: string, target: string, kid = false): Promise<SpeakingScore> {
   const key = getGeminiKey();
   if (!key) throw new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).');
   const model = getLiveModel() || (await discoverLiveModel(key));
@@ -136,7 +196,8 @@ export async function scoreSpeakingLive(pcmBase64: string, target: string): Prom
     `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`,
   );
 
-  const prompt = `Bạn là giáo viên phát âm tiếng Anh (en-US) cho người Việt. Nghe audio người học vừa đọc và so với câu mẫu: "${target}".
+  const kidNote = kid ? '\nĐối tượng là TRẺ EM 6-10 tuổi học từ đơn: chấm khoan dung hơn, feedbackVi chỉ 1-2 câu ngắn, thân thiện, khích lệ, dễ hiểu; tipVi ngắn gọn.' : '';
+  const prompt = `Bạn là giáo viên phát âm tiếng Anh (en-US) cho người Việt.${kidNote} Nghe audio người học vừa đọc và so với câu mẫu: "${target}".
 Quy tắc: (1) heardText = phiên âm trung thực bằng chữ Latin tiếng Anh những gì người học THỰC SỰ nói, không sửa hộ cho khớp câu mẫu; (2) không nhận xét sáo rỗng, phải nêu đích danh từ/âm cụ thể (ví dụ /θ/, âm cuối -s/-ed, trọng âm, nối âm); (3) score 0-100 theo độ chính xác + độ trôi chảy; nói thiếu từ thì dưới 70.
 Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: heardText, score (số nguyên), highlights, mistakes, feedbackVi (2-3 câu tiếng Việt), tipVi (1 mẹo khẩu hình/trọng âm cho từ khó nhất).`;
 

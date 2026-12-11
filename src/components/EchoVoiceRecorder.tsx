@@ -15,6 +15,7 @@ import { playWordAudio } from '../services/dictionaryApi';
 import { soundManager } from '../services/soundEffects';
 import { addStarsToProfile } from '../services/storage';
 import { Profile } from '../types';
+import { PcmRecorder, getGeminiKey, scoreSpeakingLive, speakVi } from '../services/geminiLive';
 
 interface EchoVoiceRecorderProps {
   word: string;
@@ -231,6 +232,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
   const timerRef = useRef<number | null>(null);
   const userAudioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const liveRecRef = useRef<PcmRecorder | null>(null);
   const recognitionReadyAtRef = useRef<number>(0);
   const recognitionErrorRef = useRef<string>('');
   const recognitionEndedRef = useRef<boolean>(false);
@@ -254,6 +256,9 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
       }
     };
   }, [recordedAudioUrl]);
+
+  // Tắt micro Live nếu đóng khung khi đang thu
+  useEffect(() => () => { const r = liveRecRef.current; liveRecRef.current = null; if (r) void r.stop(); window.speechSynthesis?.cancel(); }, []);
 
   // Nghe phát âm mẫu chuẩn US Native
   const handlePlayNative = () => {
@@ -326,8 +331,61 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
     [word, profile, onProfileUpdated, speechUnavailable]
   );
 
+  // ===== Gemini Live: rảnh tay (tự dừng khi bé nói xong) + chấm điểm bằng Live =====
+  const finishLiveRecording = async () => {
+    const rec = liveRecRef.current;
+    if (!rec) return;
+    liveRecRef.current = null;
+    setIsRecording(false);
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    const res = await rec.stop();
+    const url = URL.createObjectURL(res.wavBlob);
+    setRecordedAudioBlob(res.wavBlob);
+    setRecordedAudioUrl(url);
+    if (!res.speechDetected) {
+      setEvaluation({ score: 0, starsEarned: 0, feedbackLevel: 'encourage', recognizedText: word, feedbackText: '🎤 Máy chưa nghe thấy giọng bé. Bé nói TO và RÕ hơn nhé!' });
+      return;
+    }
+    setErrorMsg(null);
+    setEvaluation({ score: 0, starsEarned: 0, feedbackLevel: 'encourage', recognizedText: '...', feedbackText: '⏳ Cô giáo AI đang nghe và chấm điểm...' });
+    try {
+      const r = await scoreSpeakingLive(res.base64, word, true);
+      const stars = r.score >= 90 ? 3 : r.score >= 75 ? 2 : r.score >= 40 ? 1 : 0;
+      const level: 'perfect' | 'good' | 'encourage' = r.score >= 90 ? 'perfect' : r.score >= 75 ? 'good' : 'encourage';
+      if (level === 'perfect') soundManager.playVictory(); else soundManager.playCorrect();
+      setEvaluation({ score: r.score, starsEarned: stars, feedbackLevel: level, recognizedText: r.heardText || word, feedbackText: `${r.feedbackVi}${r.tipVi ? ' 💡 ' + r.tipVi : ''}` });
+      if (profile && stars > 0) { addStarsToProfile(profile.id, stars); onProfileUpdated?.(); }
+      speakVi(`${r.score} điểm. ${r.feedbackVi}`);
+    } catch (e) {
+      setEvaluation(null);
+      setErrorMsg((e as Error).message);
+    }
+  };
+
+  const startLiveRecording = async () => {
+    setErrorMsg(null);
+    setEvaluation(null);
+    window.speechSynthesis?.cancel();
+    if (userAudioPlayerRef.current) { try { userAudioPlayerRef.current.pause(); } catch { /* ignore */ } userAudioPlayerRef.current = null; }
+    setIsPlayingUser(false);
+    if (recordedAudioUrl) { URL.revokeObjectURL(recordedAudioUrl); setRecordedAudioUrl(null); }
+    setRecordedAudioBlob(null);
+    try {
+      const rec = new PcmRecorder({ autoStop: true, silenceMs: 1000, noSpeechMs: 7000, maxMs: 12000, onAutoStop: () => { void finishLiveRecording(); } });
+      await rec.start();
+      liveRecRef.current = rec;
+      setRecordingSeconds(0);
+      setRecognitionReady(true);
+      setIsRecording(true);
+      timerRef.current = window.setInterval(() => setRecordingSeconds((x) => x + 1), 1000);
+    } catch {
+      setErrorMsg('Vui lòng cho phép quyền truy cập Micro (Microphone) trong trình duyệt để bé thu âm nhé!');
+    }
+  };
+
   // Bắt đầu thu âm giọng của bé
   const startRecording = async () => {
+    if (getGeminiKey()) return startLiveRecording();
     setErrorMsg(null);
     setEvaluation(null);
     recognizedTranscriptRef.current = '';
@@ -509,6 +567,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
 
   // Dừng thu âm
   const stopRecording = () => {
+    if (liveRecRef.current) { void finishLiveRecording(); return; }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       mediaRecorderRef.current.stop();
     }
@@ -645,12 +704,12 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
                 {isRecording ? <Square size={18} /> : <Mic size={22} />}
               </button>
               <span className="text-xs font-black text-slate-800">
-                {isRecording ? `Đang thu... ${Math.max(0, 6 - recordingSeconds)}s` : '2. Thu Âm Giọng Bé'}
+                {isRecording ? (liveRecRef.current ? 'Đang nghe...' : `Đang thu... ${Math.max(0, 6 - recordingSeconds)}s`) : '2. Thu Âm Giọng Bé'}
               </span>
               <span className="text-[10px] font-semibold text-purple-600">
                 {isRecording
                   ? recognitionReady
-                    ? '🎤 Micro sẵn sàng — bé nói đi!'
+                    ? (liveRecRef.current ? '🎤 Bé cứ nói đi, nói xong máy tự chấm!' : '🎤 Micro sẵn sàng — bé nói đi!')
                     : '⏳ Đang bật micro... bé chờ 1 giây nhé'
                   : 'Chạm Mic để nói'}
               </span>
