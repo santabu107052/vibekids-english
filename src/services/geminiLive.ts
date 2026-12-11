@@ -7,7 +7,7 @@ export const DEFAULT_LIVE_MODEL = ''; // rỗng = tự dò model hỗ trợ bidi
 export type Tone = 'polite' | 'casual' | 'formal';
 
 // Key dùng nội bộ gia đình (copy từ Hanspeak theo yêu cầu chủ app).
-const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6IcQjuXP9t7Oyi6V7Yu-McjOVQK2X8b4wAhFQl0sUe97A';
+const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6JCJLEWNh5yhVnEXEC6PWuvAGdBnlG8DkkXPX3EuWT0KQ';
 export const getGeminiKey = (): string => localStorage.getItem(KEY_STORE) || DEFAULT_GEMINI_API_KEY;
 export const setGeminiKey = (k: string) => localStorage.setItem(KEY_STORE, k.trim());
 export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || '';
@@ -122,8 +122,8 @@ async function discoverLiveModel(key: string): Promise<string> {
   const names: string[] = (data.models || [])
     .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes('bidiGenerateContent'))
     .map((m: { name: string }) => m.name.replace(/^models\//, ''));
-  const pick = names.filter(n => !/translate/i.test(n));
-  const best = pick.find(n => /native-audio/i.test(n)) || pick[0];
+  const pick = names.filter(n => !/translate|transcribe|robotics/i.test(n));
+  const best = ['gemini-4-live', 'gemini-3.8-live'].find(n => pick.includes(n)) || pick.find(n => /native-audio/i.test(n)) || pick[0];
   if (!best) throw new Error('API key này chưa có model Live nào (bidiGenerateContent).');
   return best;
 }
