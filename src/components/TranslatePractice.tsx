@@ -93,7 +93,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
           <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
             <label className="text-xs font-bold text-slate-700">Gemini API Key (lưu trên máy này)</label>
             <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="AIza..." className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-            <label className="text-xs font-bold text-slate-700">Model Gemini Live</label>
+            <label className="text-xs font-bold text-slate-700">Model Gemini Live (để trống = tự dò)</label>
             <input value={modelInput} onChange={e => setModelInput(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             <button onClick={saveSettings} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">Lưu</button>
           </div>

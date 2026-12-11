@@ -1,8 +1,8 @@
 // Dịch Việt→Anh (REST) + chấm điểm speaking qua Gemini Live (WebSocket BidiGenerateContent).
 const KEY_STORE = 'vibekids_gemini_api_key';
-const LIVE_MODEL_STORE = 'vibekids_gemini_live_model';
+const LIVE_MODEL_STORE = 'vibekids_gemini_live_model_v2';
 export const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
-export const DEFAULT_LIVE_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_LIVE_MODEL = ''; // rỗng = tự dò model hỗ trợ bidiGenerateContent theo API key
 
 export type Tone = 'polite' | 'casual' | 'formal';
 
@@ -10,8 +10,8 @@ export type Tone = 'polite' | 'casual' | 'formal';
 const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6IcQjuXP9t7Oyi6V7Yu-McjOVQK2X8b4wAhFQl0sUe97A';
 export const getGeminiKey = (): string => localStorage.getItem(KEY_STORE) || DEFAULT_GEMINI_API_KEY;
 export const setGeminiKey = (k: string) => localStorage.setItem(KEY_STORE, k.trim());
-export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || DEFAULT_LIVE_MODEL;
-export const setLiveModel = (m: string) => localStorage.setItem(LIVE_MODEL_STORE, m.trim() || DEFAULT_LIVE_MODEL);
+export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || '';
+export const setLiveModel = (m: string) => localStorage.setItem(LIVE_MODEL_STORE, m.trim());
 
 const TONE_DESC: Record<Tone, string> = {
   polite: 'lịch sự, tự nhiên (polite everyday English)',
@@ -111,11 +111,28 @@ export class PcmRecorder {
   }
 }
 
+/** Tự dò model Live khả dụng của API key (hỗ trợ bidiGenerateContent). */
+async function discoverLiveModel(key: string): Promise<string> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    throw new Error(e?.error?.message || `Không liệt kê được model (${res.status})`);
+  }
+  const data = await res.json();
+  const names: string[] = (data.models || [])
+    .filter((m: { supportedGenerationMethods?: string[] }) => m.supportedGenerationMethods?.includes('bidiGenerateContent'))
+    .map((m: { name: string }) => m.name.replace(/^models\//, ''));
+  const pick = names.filter(n => !/translate/i.test(n));
+  const best = pick.find(n => /native-audio/i.test(n)) || pick[0];
+  if (!best) throw new Error('API key này chưa có model Live nào (bidiGenerateContent).');
+  return best;
+}
+
 /** Chấm phát âm bằng Gemini Live: gửi audio + câu mẫu qua WebSocket, nhận JSON dạng text. */
-export function scoreSpeakingLive(pcmBase64: string, target: string): Promise<SpeakingScore> {
+export async function scoreSpeakingLive(pcmBase64: string, target: string): Promise<SpeakingScore> {
   const key = getGeminiKey();
-  if (!key) return Promise.reject(new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).'));
-  const model = getLiveModel();
+  if (!key) throw new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).');
+  const model = getLiveModel() || (await discoverLiveModel(key));
   const ws = new WebSocket(
     `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`,
   );
@@ -132,7 +149,7 @@ Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: hea
 
     ws.onopen = () => {
       ws.send(JSON.stringify({
-        setup: { model: `models/${model}`, generationConfig: { responseModalities: ['TEXT'], temperature: 0.3 } },
+        setup: { model: `models/${model}`, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {} },
       }));
     };
     ws.onerror = () => finish(() => reject(new Error('Không kết nối được Gemini Live (kiểm tra API key / tên model / mạng).')));
@@ -151,6 +168,7 @@ Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: hea
       }
       const parts = msg.serverContent?.modelTurn?.parts;
       if (parts) for (const p of parts) if (p.text) text += p.text;
+      if (msg.serverContent?.outputTranscription?.text) text += msg.serverContent.outputTranscription.text;
       if (msg.serverContent?.turnComplete) {
         finish(() => {
           try {
