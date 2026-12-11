@@ -1,8 +1,8 @@
 // Dịch Việt→Anh (REST) + chấm điểm speaking qua Gemini Live (WebSocket BidiGenerateContent).
 const KEY_STORE = 'vibekids_gemini_api_key';
 const LIVE_MODEL_STORE = 'vibekids_gemini_live_model';
-export const DEFAULT_TEXT_MODEL = 'gemini-2.5-flash';
-export const DEFAULT_LIVE_MODEL = 'gemini-live-2.5-flash-preview';
+export const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_LIVE_MODEL = 'gemini-3.5-flash-lite';
 
 export type Tone = 'polite' | 'casual' | 'formal';
 
