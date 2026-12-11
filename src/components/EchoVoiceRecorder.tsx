@@ -343,7 +343,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
     setRecordedAudioBlob(res.wavBlob);
     setRecordedAudioUrl(url);
     if (!res.speechDetected) {
-      setEvaluation({ score: 0, starsEarned: 0, feedbackLevel: 'encourage', recognizedText: word, feedbackText: '🎤 Máy chưa nghe thấy giọng bé. Bé nói TO và RÕ hơn nhé!' });
+      setEvaluation({ score: 0, starsEarned: 0, feedbackLevel: 'encourage', recognizedText: word, feedbackText: `🎤 Máy chưa nghe thấy giọng bé. Bé nói TO và RÕ hơn nhé! (mức mic: ${res.peakRms.toFixed(3)})` });
       return;
     }
     setErrorMsg(null);

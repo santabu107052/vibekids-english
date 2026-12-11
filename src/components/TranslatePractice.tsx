@@ -66,7 +66,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
     recRef.current = null;
     setRecording(false);
     const res = await r.stop();
-    if (!res.speechDetected) { setError('Chưa nghe thấy giọng bạn, bấm micro và nói lại nhé.'); return; }
+    if (!res.speechDetected) { setError(`Chưa nghe thấy giọng bạn, bấm micro và nói lại nhé. (mức mic: ${res.peakRms.toFixed(3)})`); return; }
     lastAudio.current = res.base64;
     await grade(res.base64);
   };
