@@ -148,7 +148,7 @@ Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: hea
 
     ws.onopen = () => {
       ws.send(JSON.stringify({
-        setup: { model: `models/${model}`, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {} },
+        setup: { model: `models/${model}`, systemInstruction: { parts: [{ text: prompt }] }, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {} },
       }));
     };
     ws.onerror = () => finish(() => reject(new Error('Không kết nối được Gemini Live (kiểm tra API key / tên model / mạng).')));
@@ -157,12 +157,12 @@ Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: hea
       const raw = typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text();
       const msg = JSON.parse(raw);
       if (msg.setupComplete) {
-        ws.send(JSON.stringify({
-          clientContent: {
-            turns: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'audio/pcm;rate=16000', data: pcmBase64 } }] }],
-            turnComplete: true,
-          },
-        }));
+        // Audio phải đi qua realtimeInput (clientContent chỉ cho text/history ở model Live mới).
+        const CH = 32768;
+        for (let i = 0; i < pcmBase64.length; i += CH) {
+          ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcmBase64.slice(i, i + CH), mimeType: 'audio/pcm;rate=16000' } } }));
+        }
+        ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
         return;
       }
       const parts = msg.serverContent?.modelTurn?.parts;
