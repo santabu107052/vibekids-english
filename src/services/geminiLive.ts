@@ -6,7 +6,9 @@ export const DEFAULT_LIVE_MODEL = 'gemini-3.5-flash-lite';
 
 export type Tone = 'polite' | 'casual' | 'formal';
 
-export const getGeminiKey = (): string => localStorage.getItem(KEY_STORE) || '';
+// Key dùng nội bộ gia đình (copy từ Hanspeak theo yêu cầu chủ app).
+const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6IcQjuXP9t7Oyi6V7Yu-McjOVQK2X8b4wAhFQl0sUe97A';
+export const getGeminiKey = (): string => localStorage.getItem(KEY_STORE) || DEFAULT_GEMINI_API_KEY;
 export const setGeminiKey = (k: string) => localStorage.setItem(KEY_STORE, k.trim());
 export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || DEFAULT_LIVE_MODEL;
 export const setLiveModel = (m: string) => localStorage.setItem(LIVE_MODEL_STORE, m.trim() || DEFAULT_LIVE_MODEL);
