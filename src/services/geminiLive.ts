@@ -213,6 +213,7 @@ QUAN TRỌNG: chỉ phát ra đúng MỘT đối tượng JSON thuần (bắt đ
   return new Promise((resolve, reject) => {
     let text = '';
     let done = false;
+    let settling = false;
     const finish = (fn: () => void) => { if (!done) { done = true; clearTimeout(timer); try { ws.close(); } catch { /* noop */ } fn(); } };
     const timer = setTimeout(() => finish(() => reject(new Error('Gemini Live phản hồi quá lâu, thử lại nhé.'))), 30000);
 
@@ -238,8 +239,10 @@ QUAN TRỌNG: chỉ phát ra đúng MỘT đối tượng JSON thuần (bắt đ
       const parts = msg.serverContent?.modelTurn?.parts;
       if (parts) for (const p of parts) if (p.text) text += p.text;
       if (msg.serverContent?.outputTranscription?.text) text += msg.serverContent.outputTranscription.text;
-      if (msg.serverContent?.turnComplete) {
-        finish(() => {
+      if (msg.serverContent?.turnComplete && !settling) {
+        settling = true;
+        // Transcription có thể đến muộn sau turnComplete → chờ thêm một chút
+        setTimeout(() => finish(() => {
           const clean = (v: unknown) => String(v ?? '');
           try {
             const m = text.match(/\{[\s\S]*\}/);
@@ -268,7 +271,7 @@ QUAN TRỌNG: chỉ phát ra đúng MỘT đối tượng JSON thuần (bắt đ
               reject(new Error(`Không đọc được kết quả chấm điểm (Gemini trả: "${t.slice(0, 80)}"). Bé thử lại nhé.`));
             }
           }
-        });
+        }), 900);
       }
       if (msg.error) finish(() => reject(new Error(msg.error.message || 'Lỗi Gemini Live')));
     };
