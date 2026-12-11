@@ -3,7 +3,7 @@ import { Languages, Mic, Square, Volume2, Settings, X, Loader2, RotateCcw } from
 import {
   Tone, TranslateResult, SpeakingScore, PcmRecorder,
   translateViToEn, scoreSpeakingLive,
-  getGeminiKey, setGeminiKey, getLiveModel, setLiveModel,
+  getStoredKey, setGeminiKey, getLiveModel, setLiveModel,
 } from '../services/geminiLive';
 
 interface Props { isOpen: boolean; onClose: () => void; }
@@ -30,8 +30,8 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   const [busy, setBusy] = useState<'translate' | 'score' | null>(null);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
-  const [showSettings, setShowSettings] = useState(!getGeminiKey());
-  const [keyInput, setKeyInput] = useState(getGeminiKey());
+  const [showSettings, setShowSettings] = useState(false);
+  const [keyInput, setKeyInput] = useState(getStoredKey());
   const [modelInput, setModelInput] = useState(getLiveModel());
   const recRef = useRef<PcmRecorder | null>(null);
   const lastAudio = useRef<string | null>(null);
@@ -92,7 +92,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
         {showSettings && (
           <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
             <label className="text-xs font-bold text-slate-700">Gemini API Key (lưu trên máy này)</label>
-            <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="AIza..." className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="Để trống = dùng key có sẵn trong app" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
             <label className="text-xs font-bold text-slate-700">Model Gemini Live (để trống = tự dò)</label>
             <input value={modelInput} onChange={e => setModelInput(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             <button onClick={saveSettings} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">Lưu</button>
