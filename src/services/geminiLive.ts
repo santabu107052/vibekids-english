@@ -89,6 +89,7 @@ export class PcmRecorder {
   private ctx?: AudioContext;
   private stream?: MediaStream;
   private proc?: ScriptProcessorNode;
+  private src?: MediaStreamAudioSourceNode; // giữ tham chiếu, tránh bị GC làm mất tiếng
   private chunks: Float32Array[] = [];
   private speechDetected = false;
   private peakRms = 0;
@@ -100,6 +101,7 @@ export class PcmRecorder {
     this.ctx = new AudioContext();
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     const src = this.ctx.createMediaStreamSource(this.stream);
+    this.src = src;
     this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
     const silenceMs = this.opts.silenceMs ?? 1200;
     const noSpeechMs = this.opts.noSpeechMs ?? 8000;
@@ -132,6 +134,7 @@ export class PcmRecorder {
 
   async stop(): Promise<PcmResult> {
     const rate = this.ctx?.sampleRate ?? 48000;
+    this.src?.disconnect();
     this.proc?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     await this.ctx?.close();
