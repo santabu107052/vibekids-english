@@ -6,13 +6,9 @@ export const DEFAULT_LIVE_MODEL = ''; // rỗng = tự dò model hỗ trợ bidi
 
 export type Tone = 'polite' | 'casual' | 'formal';
 
-// Key dùng nội bộ gia đình (copy từ Hanspeak theo yêu cầu chủ app).
-const DEFAULT_GEMINI_API_KEY = 'AQ.Ab8RN6JCJLEWNh5yhVnEXEC6PWuvAGdBnlG8DkkXPX3EuWT0KQ';
-// Xoá key hỏng cũ có thể đã bị lưu vào máy khi bấm Lưu trong ⚙️.
-if (localStorage.getItem(KEY_STORE) === 'AQ.Ab8RN6IcQjuXP9t7Oyi6V7Yu-McjOVQK2X8b4wAhFQl0sUe97A') localStorage.removeItem(KEY_STORE);
 export const getStoredKey = (): string => localStorage.getItem(KEY_STORE) || '';
-export const getGeminiKey = (): string => getStoredKey() || DEFAULT_GEMINI_API_KEY;
-export const setGeminiKey = (k: string) => { const v = k.trim(); if (!v || v === DEFAULT_GEMINI_API_KEY) localStorage.removeItem(KEY_STORE); else localStorage.setItem(KEY_STORE, v); };
+export const getGeminiKey = (): string => getStoredKey();
+export const setGeminiKey = (k: string) => { const v = k.trim(); if (!v) localStorage.removeItem(KEY_STORE); else localStorage.setItem(KEY_STORE, v); };
 export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || '';
 export const setLiveModel = (m: string) => localStorage.setItem(LIVE_MODEL_STORE, m.trim());
 
