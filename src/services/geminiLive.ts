@@ -208,7 +208,7 @@ export async function scoreSpeakingLive(pcmBase64: string, target: string, kid =
   const kidNote = kid ? '\nĐối tượng là TRẺ EM 6-10 tuổi học từ đơn: chấm khoan dung hơn, feedbackVi chỉ 1-2 câu ngắn, thân thiện, khích lệ, dễ hiểu; tipVi ngắn gọn.' : '';
   const prompt = `Bạn là giáo viên phát âm tiếng Anh (en-US) cho người Việt.${kidNote} Nghe audio người học vừa đọc và so với câu mẫu: "${target}".
 Quy tắc: (1) heardText = phiên âm trung thực bằng chữ Latin tiếng Anh những gì người học THỰC SỰ nói, không sửa hộ cho khớp câu mẫu; (2) không nhận xét sáo rỗng, phải nêu đích danh từ/âm cụ thể (ví dụ /θ/, âm cuối -s/-ed, trọng âm, nối âm); (3) score 0-100 theo độ chính xác + độ trôi chảy; nói thiếu từ thì dưới 70.
-Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: heardText, score (số nguyên), highlights, mistakes, feedbackVi (2-3 câu tiếng Việt), tipVi (1 mẹo khẩu hình/trọng âm cho từ khó nhất).`;
+QUAN TRỌNG: chỉ phát ra đúng MỘT đối tượng JSON thuần (bắt đầu bằng { kết thúc bằng }), tuyệt đối không chào hỏi, không giải thích, không nói thêm gì ngoài JSON. Các khoá gồm: heardText, score (số nguyên), highlights, mistakes, feedbackVi (2-3 câu tiếng Việt), tipVi (1 mẹo khẩu hình/trọng âm cho từ khó nhất).`;
 
   return new Promise((resolve, reject) => {
     let text = '';
@@ -240,19 +240,33 @@ Chỉ trả về MỘT đối tượng JSON thuần (không markdown) gồm: hea
       if (msg.serverContent?.outputTranscription?.text) text += msg.serverContent.outputTranscription.text;
       if (msg.serverContent?.turnComplete) {
         finish(() => {
+          const clean = (v: unknown) => String(v ?? '');
           try {
             const m = text.match(/\{[\s\S]*\}/);
             const j = JSON.parse(m ? m[0] : text);
             resolve({
-              heardText: String(j.heardText ?? ''),
+              heardText: clean(j.heardText),
               score: Math.max(0, Math.min(100, Math.round(Number(j.score) || 0))),
-              highlights: String(j.highlights ?? ''),
-              mistakes: String(j.mistakes ?? ''),
-              feedbackVi: String(j.feedbackVi ?? ''),
-              tipVi: String(j.tipVi ?? ''),
+              highlights: clean(j.highlights),
+              mistakes: clean(j.mistakes),
+              feedbackVi: clean(j.feedbackVi),
+              tipVi: clean(j.tipVi),
             });
           } catch {
-            reject(new Error('Không đọc được kết quả chấm điểm, thử lại nhé.'));
+            // Fallback: model nói thay vì trả JSON → bóc điểm từ văn bản
+            const t = text.trim();
+            const sc = t.match(/score\W{0,6}(\d{1,3})/i) || t.match(/(\d{1,3})\s*(?:\/\s*100|điểm|points?)/i) || t.match(/\b(\d{1,3})\b/);
+            if (t && sc) {
+              resolve({
+                heardText: (t.match(/heardText\W{0,6}([A-Za-z' ]+)/i)?.[1] || '').trim(),
+                score: Math.max(0, Math.min(100, Number(sc[1]))),
+                highlights: '', mistakes: '',
+                feedbackVi: t.replace(/[{}"]/g, '').slice(0, 300),
+                tipVi: '',
+              });
+            } else {
+              reject(new Error(`Không đọc được kết quả chấm điểm (Gemini trả: "${t.slice(0, 80)}"). Bé thử lại nhé.`));
+            }
           }
         });
       }
