@@ -96,7 +96,7 @@ export class PcmRecorder {
   constructor(private opts: RecorderOptions = {}) {}
 
   async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
     this.ctx = new AudioContext();
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     const src = this.ctx.createMediaStreamSource(this.stream);
@@ -119,7 +119,7 @@ export class PcmRecorder {
       if (!this.opts.autoStop || this.fired) return;
       const now = performance.now();
       if (calib < 4) { floor += rms / 4; calib++; return; } // ~0.35s đầu: đo tiếng ồn nền
-      const threshold = Math.max(0.006, floor * 2.2);
+      const threshold = Math.max(0.0025, floor * 3);
       const dur = (data.length / (this.ctx?.sampleRate ?? 48000)) * 1000;
       if (rms > threshold) { voiceMs += dur; lastVoice = now; if (voiceMs > 120) this.speechDetected = true; }
       const elapsed = now - t0;
@@ -145,7 +145,7 @@ export class PcmRecorder {
     const pcm = new Int16Array(outLen);
     let peak = 0;
     for (let i = 0; i < all.length; i++) { const a = Math.abs(all[i]); if (a > peak) peak = a; }
-    const gain = peak > 0.001 && peak < 0.5 ? Math.min(8, 0.8 / peak) : 1; // mic nhỏ → khuếch đại cho Gemini nghe rõ
+    const gain = peak > 0.001 && peak < 0.5 ? Math.min(40, 0.8 / peak) : 1; // mic nhỏ → khuếch đại cho Gemini nghe rõ
     for (let i = 0; i < outLen; i++) {
       const v = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)] * gain));
       pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
@@ -162,7 +162,7 @@ export class PcmRecorder {
     dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
     w(36, 'data'); dv.setUint32(40, bytes.length, true);
     new Uint8Array(wav, 44).set(bytes);
-    return { base64: btoa(bin), wavBlob: new Blob([wav], { type: 'audio/wav' }), speechDetected: this.speechDetected || this.peakRms > 0.008, peakRms: this.peakRms };
+    return { base64: btoa(bin), wavBlob: new Blob([wav], { type: 'audio/wav' }), speechDetected: this.speechDetected || this.peakRms > 0.003, peakRms: this.peakRms };
   }
 }
 
