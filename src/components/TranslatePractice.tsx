@@ -4,6 +4,7 @@ import {
   Tone, TranslateResult, SpeakingScore, PcmRecorder,
   translateViToEn, scoreSpeakingLive, speakVi,
   getStoredKey, setGeminiKey, getLiveModel, setLiveModel,
+  getAzureKey, setAzureKey, getAzureRegion, setAzureRegion, hasSpeakingKey,
 } from '../services/geminiLive';
 
 interface Props { isOpen: boolean; onClose: () => void; }
@@ -30,7 +31,9 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   const [busy, setBusy] = useState<'translate' | 'score' | null>(null);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
-  const [showSettings, setShowSettings] = useState(!getStoredKey());
+  const [showSettings, setShowSettings] = useState(!hasSpeakingKey());
+  const [azureKeyInput, setAzureKeyInput] = useState(getAzureKey());
+  const [azureRegionInput, setAzureRegionInput] = useState(getAzureRegion());
   const [keyInput, setKeyInput] = useState(getStoredKey());
   const [modelInput, setModelInput] = useState(getLiveModel());
   const recRef = useRef<PcmRecorder | null>(null);
@@ -82,7 +85,11 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const saveSettings = () => {
-    setGeminiKey(keyInput); setLiveModel(modelInput); setShowSettings(false);
+    setAzureKey(azureKeyInput);
+    setAzureRegion(azureRegionInput);
+    setGeminiKey(keyInput);
+    setLiveModel(modelInput);
+    setShowSettings(false);
   };
 
   const color = score ? (score.score >= 85 ? 'text-emerald-600' : score.score >= 65 ? 'text-amber-600' : 'text-rose-600') : '';
@@ -99,10 +106,25 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
         </div>
 
         {showSettings && (
-          <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
-            <label className="text-xs font-bold text-slate-700">Gemini API Key (lưu trên máy này)</label>
+          <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700">Azure Speech Key (Ưu tiên chấm phát âm — 5h/tháng miễn phí)</label>
+              <a href="https://portal.azure.com" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600 hover:underline">Azure Portal →</a>
+            </div>
+            <input type="password" value={azureKeyInput} onChange={e => setAzureKeyInput(e.target.value)} placeholder="Dán Azure Speech Key (lưu trên máy này)" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            <label className="block text-xs font-bold text-slate-700">Azure Region</label>
+            <input list="azure-regions" value={azureRegionInput} onChange={e => setAzureRegionInput(e.target.value)} placeholder="southeastasia" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
+            <datalist id="azure-regions">
+              <option value="southeastasia" />
+              <option value="eastus" />
+              <option value="eastasia" />
+              <option value="japaneast" />
+              <option value="westus2" />
+            </datalist>
+
+            <label className="block text-xs font-bold text-slate-700">Gemini API Key (Dùng để dịch câu & dự phòng chấm phát âm)</label>
             <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="Dán key Gemini (lưu trên máy này)" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-            <label className="text-xs font-bold text-slate-700">Model Gemini Audio (để trống = gemini-3.5-flash-lite)</label>
+            <label className="block text-xs font-bold text-slate-700">Model Gemini Audio (để trống = gemini-3.5-flash-lite)</label>
             <input value={modelInput} onChange={e => setModelInput(e.target.value)} placeholder="gemini-3.5-flash-lite" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             <button onClick={saveSettings} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">Lưu</button>
           </div>
@@ -138,7 +160,14 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
 
         {score && (
           <div className="p-4 rounded-2xl border border-slate-200 space-y-2">
-            <div className={`text-4xl font-black ${color}`}>{score.score}<span className="text-base text-slate-400">/100</span></div>
+            <div className="flex items-center justify-between">
+              <div className={`text-4xl font-black ${color}`}>{score.score}<span className="text-base text-slate-400">/100</span></div>
+              {score.provider && (
+                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
+                  {score.provider === 'azure' ? '🔷 Azure Speech' : '✨ Gemini'}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">Nghe được: <span className="font-mono text-slate-800">{score.heardText}</span></p>
             <p className="text-sm"><b className="text-emerald-700">Tốt:</b> {score.highlights}</p>
             <p className="text-sm"><b className="text-rose-700">Lỗi:</b> {score.mistakes}</p>
