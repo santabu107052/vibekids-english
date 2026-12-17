@@ -1,10 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Languages, Mic, Square, Volume2, Settings, X, Loader2, RotateCcw } from 'lucide-react';
 import {
-  Tone, AiProvider, TranslateResult, SpeakingScore, PcmRecorder,
+  Tone, TranslateResult, SpeakingScore, PcmRecorder,
   translateViToEn, scoreSpeakingLive, speakVi,
-  getStoredKey, setGeminiKey, getGroqKey, setGroqKey,
-  getAiProvider, setAiProvider, hasAiKey, getLiveModel, setLiveModel,
+  getStoredKey, setGeminiKey, getLiveModel, setLiveModel,
 } from '../services/geminiLive';
 
 interface Props { isOpen: boolean; onClose: () => void; }
@@ -31,11 +30,9 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   const [busy, setBusy] = useState<'translate' | 'score' | null>(null);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
-  const [showSettings, setShowSettings] = useState(!hasAiKey());
-  const [groqKeyInput, setGroqKeyInput] = useState(getGroqKey());
+  const [showSettings, setShowSettings] = useState(!getStoredKey());
   const [keyInput, setKeyInput] = useState(getStoredKey());
   const [modelInput, setModelInput] = useState(getLiveModel());
-  const [providerInput, setProviderInput] = useState<AiProvider>(getAiProvider());
   const recRef = useRef<PcmRecorder | null>(null);
   const lastAudio = useRef<string | null>(null);
 
@@ -85,15 +82,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const saveSettings = () => {
-    const hadGroq = Boolean(getGroqKey());
-    setGroqKey(groqKeyInput);
-    setGeminiKey(keyInput);
-    setLiveModel(modelInput);
-    // Nếu mới nhập Groq key lần đầu thì tự ưu tiên Groq luôn
-    const nextProvider = !hadGroq && groqKeyInput.trim() ? 'groq' : providerInput;
-    setProviderInput(nextProvider);
-    setAiProvider(nextProvider);
-    setShowSettings(false);
+    setGeminiKey(keyInput); setLiveModel(modelInput); setShowSettings(false);
   };
 
   const color = score ? (score.score >= 85 ? 'text-emerald-600' : score.score >= 65 ? 'text-amber-600' : 'text-rose-600') : '';
@@ -110,27 +99,11 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
         </div>
 
         {showSettings && (
-          <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700">Groq API Key (Miễn phí, ổn định giờ cao điểm)</label>
-              <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600 hover:underline">Lấy key miễn phí →</a>
-            </div>
-            <input type="password" value={groqKeyInput} onChange={e => setGroqKeyInput(e.target.value)} placeholder="gsk_... (dán Groq key, lưu trên máy này)" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-
-            <label className="block text-xs font-bold text-slate-700">Gemini API Key (tuỳ chọn / dự phòng)</label>
+          <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+            <label className="text-xs font-bold text-slate-700">Gemini API Key (lưu trên máy này)</label>
             <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="Dán key Gemini (lưu trên máy này)" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-
-            <label className="block text-xs font-bold text-slate-700">Model Gemini Audio (để trống = gemini-3.5-flash-lite)</label>
+            <label className="text-xs font-bold text-slate-700">Model Gemini Audio (để trống = gemini-3.5-flash-lite)</label>
             <input value={modelInput} onChange={e => setModelInput(e.target.value)} placeholder="gemini-3.5-flash-lite" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
-
-            <div className="space-y-1">
-              <span className="block text-xs font-bold text-slate-700">Ưu tiên AI (tự đổi sang nguồn còn lại nếu lỗi)</span>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setProviderInput('groq')} className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-bold ${providerInput === 'groq' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>⚡ Groq trước (ổn định)</button>
-                <button type="button" onClick={() => setProviderInput('gemini')} className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-bold ${providerInput === 'gemini' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>✨ Gemini trước</button>
-              </div>
-            </div>
-
             <button onClick={saveSettings} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">Lưu</button>
           </div>
         )}
@@ -147,14 +120,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
 
         {result && (
           <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-100 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-xl font-black text-slate-900">{result.english}</p>
-              {result.provider && (
-                <span className="shrink-0 px-2 py-0.5 rounded-lg bg-white/80 text-[10px] font-bold text-slate-600 border border-indigo-100">
-                  {result.provider === 'groq' ? '⚡ Groq' : '✨ Gemini'}
-                </span>
-              )}
-            </div>
+            <p className="text-xl font-black text-slate-900">{result.english}</p>
             <p className="text-sm text-indigo-700 font-mono">{result.phonetic}</p>
             <p className="text-xs text-slate-600">{result.noteVi}</p>
             <div className="flex gap-2 pt-1">
@@ -172,14 +138,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
 
         {score && (
           <div className="p-4 rounded-2xl border border-slate-200 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className={`text-4xl font-black ${color}`}>{score.score}<span className="text-base text-slate-400">/100</span></div>
-              {score.provider && (
-                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
-                  {score.provider === 'groq' ? '⚡ Groq' : '✨ Gemini'}
-                </span>
-              )}
-            </div>
+            <div className={`text-4xl font-black ${color}`}>{score.score}<span className="text-base text-slate-400">/100</span></div>
             <p className="text-xs text-slate-500">Nghe được: <span className="font-mono text-slate-800">{score.heardText}</span></p>
             <p className="text-sm"><b className="text-emerald-700">Tốt:</b> {score.highlights}</p>
             <p className="text-sm"><b className="text-rose-700">Lỗi:</b> {score.mistakes}</p>
