@@ -777,6 +777,11 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
               <div>
                 <div className="text-xs font-bold text-slate-500">Điểm phát âm của bé</div>
                 <div className="text-sm font-black text-slate-900">{evaluation.score} / 100 Điểm</div>
+                {evaluation.recognizedText && evaluation.recognizedText !== '...' && (
+                  <div className="text-[11px] text-slate-500">
+                    Nghe được: <span className="font-mono font-bold text-slate-700">{evaluation.recognizedText}</span>
+                  </div>
+                )}
               </div>
             </div>
 

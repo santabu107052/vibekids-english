@@ -180,47 +180,91 @@ export function speakVi(text: string) {
   window.speechSynthesis.speak(u);
 }
 
-/** Chấm phát âm bằng Gemini Audio REST (generateContent + audio/wav + responseSchema). */
-export async function scoreSpeakingLive(wavBase64: string, target: string, kid = false): Promise<SpeakingScore> {
-  const key = getGeminiKey();
-  if (!key) throw new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).');
-  const model = getLiveModel() || DEFAULT_TEXT_MODEL;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+function normalizeEn(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
-  const kidNote = kid ? '\nĐối tượng là TRẺ EM 6-10 tuổi học từ đơn: chấm khoan dung hơn, feedbackVi 2-3 câu thân thiện, dễ hiểu nhưng CHI TIẾT: nói rõ âm/từ nào bé đọc đúng, âm nào chưa chuẩn (đầu/giữa/cuối từ); highlights và mistakes phải nêu cụ thể (ví dụ âm /k/ đầu, âm /t/ cuối), không để trống; tipVi là mẹo đặt lưỡi/môi dễ làm theo.' : '';
-  const prompt = `Bạn là giáo viên phát âm tiếng Anh (en-US) cho người Việt.${kidNote} Nghe audio người học vừa đọc và so với câu mẫu: "${target}".
-Quy tắc: (1) heardText = phiên âm trung thực bằng chữ Latin tiếng Anh những gì người học THỰC SỰ nói, không sửa hộ cho khớp câu mẫu; (2) không nhận xét sáo rỗng, phải nêu đích danh từ/âm cụ thể (ví dụ /θ/, âm cuối -s/-ed, trọng âm, nối âm); (3) score 0-100 theo độ chính xác + độ trôi chảy; nói thiếu từ thì dưới 70.
-Trả về JSON theo schema: heardText, score (số nguyên 0-100), highlights, mistakes, feedbackVi (2-3 câu tiếng Việt), tipVi (1 mẹo khẩu hình/trọng âm cho từ khó nhất).`;
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[n];
+}
 
+function computeTextMatch(heard: string, target: string): number {
+  const h = normalizeEn(heard);
+  const t = normalizeEn(target);
+  if (!h) return 0;
+  if (h === t) return 100;
+  if (!t) return 0;
+
+  const charScore = Math.round((1 - levenshtein(h, t) / Math.max(h.length, t.length)) * 100);
+  const tWords = t.split(' ');
+  const hWordsRaw = h.split(' ');
+
+  if (tWords.length === 1) {
+    const hWords = hWordsRaw.filter((w, i) => !(i === 0 && (w === 'a' || w === 'an' || w === 'the') && hWordsRaw.length > 1));
+    const targetWord = tWords[0];
+    let best = 0;
+    for (const w of hWords) {
+      const s = Math.round((1 - levenshtein(w, targetWord) / Math.max(w.length, targetWord.length)) * 100);
+      if (s > best) best = s;
+    }
+    const extraPenalty = Math.max(0, hWords.length - 1) * 15;
+    return Math.max(0, Math.min(100, best - extraPenalty));
+  }
+
+  const used = new Set<number>();
+  let matched = 0;
+  for (const tw of tWords) {
+    const idx = hWordsRaw.findIndex((hw, i) => {
+      if (used.has(i)) return false;
+      if (hw === tw) return true;
+      return tw.length >= 4 && levenshtein(hw, tw) <= 1;
+    });
+    if (idx >= 0) {
+      used.add(idx);
+      matched++;
+    }
+  }
+  const precision = matched / hWordsRaw.length;
+  const recall = matched / tWords.length;
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const wordScore = Math.round(f1 * 100);
+  return Math.max(0, Math.min(100, Math.round(0.6 * wordScore + 0.4 * charScore)));
+}
+
+async function callGeminiJson<T>(
+  url: string,
+  parts: unknown[],
+  schema: Record<string, unknown>,
+  temperature: number,
+  timeoutMs = 15000,
+): Promise<T> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       method: 'POST',
       signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            { inlineData: { mimeType: 'audio/wav', data: wavBase64 } },
-          ],
-        }],
+        contents: [{ parts }],
         generationConfig: {
-          temperature: 0.3,
+          temperature,
           responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              heardText: { type: 'STRING' },
-              score: { type: 'INTEGER' },
-              highlights: { type: 'STRING' },
-              mistakes: { type: 'STRING' },
-              feedbackVi: { type: 'STRING' },
-              tipVi: { type: 'STRING' },
-            },
-            required: ['heardText', 'score', 'highlights', 'mistakes', 'feedbackVi', 'tipVi'],
-          },
+          responseSchema: schema,
         },
       }),
     });
@@ -231,16 +275,7 @@ Trả về JSON theo schema: heardText, score (số nguyên 0-100), highlights, 
     const data = await res.json();
     const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!raw) throw new Error('Không nhận được kết quả chấm điểm từ Gemini, thử lại nhé.');
-    const j = JSON.parse(raw);
-    const clean = (v: unknown) => String(v ?? '');
-    return {
-      heardText: clean(j.heardText),
-      score: Math.max(0, Math.min(100, Math.round(Number(j.score) || 0))),
-      highlights: clean(j.highlights),
-      mistakes: clean(j.mistakes),
-      feedbackVi: clean(j.feedbackVi),
-      tipVi: clean(j.tipVi),
-    };
+    return JSON.parse(raw) as T;
   } catch (e) {
     if ((e as Error).name === 'AbortError') {
       throw new Error('Kết nối quá lâu (15 giây), bấm Thử lại nhé.');
@@ -249,4 +284,104 @@ Trả về JSON theo schema: heardText, score (số nguyên 0-100), highlights, 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Chấm phát âm 2 bước: Blind ASR (không thiên lệch) -> Chấm nghiêm khắc + Khóa trần điểm. */
+export async function scoreSpeakingLive(wavBase64: string, target: string, kid = false): Promise<SpeakingScore> {
+  const key = getGeminiKey();
+  if (!key) throw new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).');
+  const model = getLiveModel() || DEFAULT_TEXT_MODEL;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const audioPart = { inlineData: { mimeType: 'audio/wav', data: wavBase64 } };
+
+  // Bước 1: Blind ASR (tuyệt đối không nhắc tới target để tránh AI tự sửa hộ)
+  const asr = await callGeminiJson<{ heardText?: string }>(
+    url,
+    [
+      audioPart,
+      { text: 'Listen carefully to this audio and transcribe verbatim what the speaker actually said (in English, or Vietnamese/other sounds if spoken). Do NOT guess or auto-correct. If silent or unintelligible noise only, return an empty string.' },
+    ],
+    {
+      type: 'OBJECT',
+      properties: { heardText: { type: 'STRING' } },
+      required: ['heardText'],
+    },
+    0,
+  );
+
+  const heardText = String(asr.heardText ?? '').trim();
+  if (!heardText) {
+    return {
+      heardText: '(không nghe rõ)',
+      score: 0,
+      highlights: 'Chưa có',
+      mistakes: 'Không nghe thấy lời nói rõ ràng trong đoạn ghi âm.',
+      feedbackVi: 'Máy chưa nghe rõ bạn đọc từ nào. Hãy nói to, rõ và sát micro hơn nhé.',
+      tipVi: `Nghe mẫu rồi đọc chậm lại "${target}".`,
+    };
+  }
+
+  const textMatch = computeTextMatch(heardText, target);
+
+  // Bước 2: Chấm phát âm nghiêm khắc dựa trên audio + bản chép độc lập
+  const kidNote = kid
+    ? '\nĐối tượng là TRẺ EM 6-10 tuổi học từ đơn: giữ lời nhận xét thân thiện, dễ hiểu, khích lệ nhưng TUYỆT ĐỐI không nâng điểm ảo — đọc sai vẫn chấm điểm thấp đúng thực tế và chỉ rõ 1 âm cần sửa.'
+    : '';
+  const evalPrompt = `Bạn là giáo viên phát âm tiếng Anh (en-US) nghiêm khắc và trung thực cho người Việt.${kidNote}
+Nghe lại audio ở trên và chấm phát âm dựa trên các dữ kiện thực tế sau:
+- Câu/từ mẫu cần đọc: "${target}"
+- Bản chép độc lập nghe được từ audio: "${heardText}"
+- Độ khớp từ ước lượng: ${textMatch}/100
+
+Thang điểm nghiêm khắc BẮT BUỘC (cấm chấm nới tay, cấm cho 90-95 khi có lỗi):
+- 0-30: Đọc sai từ hoàn toàn, nói ngôn ngữ khác, hoặc không khớp câu mẫu.
+- 31-59: Đọc thiếu nhiều từ, sai từ chính, hoặc phát âm sai nặng khó nhận ra.
+- 60-74: Đọc gần đúng từ nhưng nuốt âm cuối (/t/, /d/, /s/, /k/, /p/), sai nguyên âm, sai trọng âm rõ rệt, hoặc thiếu 1-2 từ.
+- 75-86: Đọc đúng từ, hiểu được nhưng còn lỗi phát âm nhẹ (âm cuối mờ, ngữ điệu cứng, vài âm chưa chuẩn).
+- 87-100: CHỈ chấm khi nghe audio thấy phát âm thực sự rõ cả phụ âm đầu, nguyên âm, âm cuối, trọng âm và không thiếu từ.
+
+Trả về JSON gồm: score (số nguyên 0-100), highlights (điểm tốt cụ thể, nếu đọc sai hết thì ghi "Chưa có"), mistakes (lỗi sai cụ thể, không bỏ trống nếu < 95), feedbackVi (2-3 câu tiếng Việt ngắn gọn, đúng thực tế), tipVi (1 mẹo khẩu hình/trọng âm cho từ khó nhất).`;
+
+  const j = await callGeminiJson<{
+    score?: number;
+    highlights?: string;
+    mistakes?: string;
+    feedbackVi?: string;
+    tipVi?: string;
+  }>(
+    url,
+    [audioPart, { text: evalPrompt }],
+    {
+      type: 'OBJECT',
+      properties: {
+        score: { type: 'INTEGER' },
+        highlights: { type: 'STRING' },
+        mistakes: { type: 'STRING' },
+        feedbackVi: { type: 'STRING' },
+        tipVi: { type: 'STRING' },
+      },
+      required: ['score', 'highlights', 'mistakes', 'feedbackVi', 'tipVi'],
+    },
+    0.1,
+  );
+
+  // Khóa trần điểm xác định trong code theo textMatch
+  let finalScore = Math.max(0, Math.min(100, Math.round(Number(j.score) || 0)));
+  if (textMatch < 35) {
+    finalScore = Math.min(finalScore, Math.max(5, Math.round(textMatch * 0.85)));
+  } else if (textMatch < 65) {
+    finalScore = Math.min(finalScore, Math.round(textMatch + 8));
+  } else if (textMatch < 85) {
+    finalScore = Math.min(finalScore, Math.round(textMatch + 5));
+  }
+
+  const clean = (v: unknown) => String(v ?? '');
+  return {
+    heardText,
+    score: finalScore,
+    highlights: clean(j.highlights),
+    mistakes: clean(j.mistakes),
+    feedbackVi: clean(j.feedbackVi),
+    tipVi: clean(j.tipVi),
+  };
 }
