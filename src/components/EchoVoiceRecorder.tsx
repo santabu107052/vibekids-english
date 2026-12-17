@@ -15,7 +15,7 @@ import { playWordAudio } from '../services/dictionaryApi';
 import { soundManager } from '../services/soundEffects';
 import { addStarsToProfile } from '../services/storage';
 import { Profile } from '../types';
-import { PcmRecorder, getGeminiKey, scoreSpeakingLive, speakVi } from '../services/geminiLive';
+import { PcmRecorder, hasAiKey, scoreSpeakingLive, speakVi } from '../services/geminiLive';
 
 interface EchoVoiceRecorderProps {
   word: string;
@@ -385,7 +385,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
 
   // Bắt đầu thu âm giọng của bé
   const startRecording = async () => {
-    if (getGeminiKey()) return startLiveRecording();
+    if (hasAiKey()) return startLiveRecording();
     setErrorMsg(null);
     setEvaluation(null);
     recognizedTranscriptRef.current = '';
