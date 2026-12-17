@@ -160,7 +160,7 @@ export const App: React.FC = () => {
 
         <button onClick={() => setIsTranslateOpen(true)} className="w-full text-left p-4 rounded-3xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md active:scale-[0.99] transition">
           <div className="text-lg font-black">🌐 Dịch & Luyện đọc tiếng Anh</div>
-          <div className="text-xs opacity-90">Nhập câu tiếng Việt → AI dịch → đọc to, Gemini Live chấm điểm phát âm</div>
+          <div className="text-xs opacity-90">Nhập câu tiếng Việt → AI dịch → đọc to, Gemini AI chấm điểm phát âm</div>
         </button>
 
         {/* Section 3: Game Kingdoms */}

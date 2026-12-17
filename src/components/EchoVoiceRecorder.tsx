@@ -331,7 +331,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
     [word, profile, onProfileUpdated, speechUnavailable]
   );
 
-  // ===== Gemini Live: rảnh tay (tự dừng khi bé nói xong) + chấm điểm bằng Live =====
+  // ===== Gemini Audio: rảnh tay (tự dừng khi bé nói xong) + chấm điểm bằng Gemini Audio REST =====
   const finishLiveRecording = async () => {
     const rec = liveRecRef.current;
     if (!rec) return;
@@ -371,7 +371,7 @@ export const EchoVoiceRecorder: React.FC<EchoVoiceRecorderProps> = ({
     if (recordedAudioUrl) { URL.revokeObjectURL(recordedAudioUrl); setRecordedAudioUrl(null); }
     setRecordedAudioBlob(null);
     try {
-      const rec = new PcmRecorder({ autoStop: true, silenceMs: 1000, noSpeechMs: 7000, maxMs: 12000, onAutoStop: () => { void finishLiveRecording(); } });
+      const rec = new PcmRecorder({ autoStop: true, silenceMs: 800, noSpeechMs: 7000, maxMs: 12000, onAutoStop: () => { void finishLiveRecording(); } });
       await rec.start();
       liveRecRef.current = rec;
       setRecordingSeconds(0);

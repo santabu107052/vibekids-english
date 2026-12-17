@@ -102,8 +102,8 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
           <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
             <label className="text-xs font-bold text-slate-700">Gemini API Key (lưu trên máy này)</label>
             <input type="password" value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="Dán key Gemini (lưu trên máy này)" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-            <label className="text-xs font-bold text-slate-700">Model Gemini Live (để trống = tự dò)</label>
-            <input value={modelInput} onChange={e => setModelInput(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
+            <label className="text-xs font-bold text-slate-700">Model Gemini Audio (để trống = gemini-3.5-flash-lite)</label>
+            <input value={modelInput} onChange={e => setModelInput(e.target.value)} placeholder="gemini-3.5-flash-lite" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono" />
             <button onClick={saveSettings} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">Lưu</button>
           </div>
         )}
@@ -131,7 +131,7 @@ export const TranslatePractice: React.FC<Props> = ({ isOpen, onClose }) => {
               <button onClick={toggleRec} disabled={busy === 'score'} className={`w-20 h-20 rounded-full text-white flex items-center justify-center shadow-lg ${recording ? 'bg-rose-600 animate-pulse' : 'bg-gradient-to-br from-indigo-600 to-violet-600'} disabled:opacity-50`}>
                 {busy === 'score' ? <Loader2 className="w-8 h-8 animate-spin" /> : recording ? <Square className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
               </button>
-              <p className="text-xs font-bold text-slate-600">{recording ? '🔴 Đang nghe... cứ nói, nói xong app tự chấm' : busy === 'score' ? 'Gemini Live đang chấm...' : 'Bấm micro đọc câu trên'}</p>
+              <p className="text-xs font-bold text-slate-600">{recording ? '🔴 Đang nghe... cứ nói, nói xong app tự chấm' : busy === 'score' ? 'AI đang chấm điểm...' : 'Bấm micro đọc câu trên'}</p>
             </div>
           </div>
         )}
