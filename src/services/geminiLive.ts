@@ -11,11 +11,18 @@ export const GROQ_CHAT_MODEL = 'llama-3.3-70b-versatile';
 export type Tone = 'polite' | 'casual' | 'formal';
 export type AiProvider = 'groq' | 'gemini';
 
+let groqModelsCache: { key: string; chat: string[]; whisper: string } | null = null;
+
 export const getStoredKey = (): string => localStorage.getItem(KEY_STORE) || '';
 export const getGeminiKey = (): string => getStoredKey();
 export const setGeminiKey = (k: string) => { const v = k.trim(); if (!v) localStorage.removeItem(KEY_STORE); else localStorage.setItem(KEY_STORE, v); };
 export const getGroqKey = (): string => localStorage.getItem(GROQ_KEY_STORE) || '';
-export const setGroqKey = (k: string) => { const v = k.trim(); if (!v) localStorage.removeItem(GROQ_KEY_STORE); else localStorage.setItem(GROQ_KEY_STORE, v); };
+export const setGroqKey = (k: string) => {
+  groqModelsCache = null;
+  const v = k.trim();
+  if (!v) localStorage.removeItem(GROQ_KEY_STORE);
+  else localStorage.setItem(GROQ_KEY_STORE, v);
+};
 export const getAiProvider = (): AiProvider => {
   const saved = localStorage.getItem(PROVIDER_STORE);
   if (saved === 'groq' || saved === 'gemini') return saved;
@@ -332,13 +339,64 @@ function base64ToWavBlob(b64: string): Blob {
   return new Blob([bytes], { type: 'audio/wav' });
 }
 
+async function discoverGroqModels(key: string): Promise<{ chat: string[]; whisper: string }> {
+  if (groqModelsCache && groqModelsCache.key === key) return groqModelsCache;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      method: 'GET',
+      signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      throw new Error(e?.error?.message || `Không lấy được danh sách model Groq (${res.status})`);
+    }
+    const data = await res.json();
+    const ids: string[] = ((data?.data as Array<{ id?: string; active?: boolean }>) || [])
+      .filter((m) => m.active !== false && typeof m.id === 'string')
+      .map((m) => m.id as string);
+
+    const whisper =
+      ids.find((id) => id === 'whisper-large-v3-turbo') ||
+      ids.find((id) => id === 'whisper-large-v3') ||
+      ids.find((id) => /whisper/i.test(id)) ||
+      GROQ_WHISPER_MODEL;
+
+    const chatCandidates = ids.filter((id) => !/whisper|tts|guard|safeguard|embed|orpheus|playai|allam|compound/i.test(id));
+    const priorityScore = (id: string): number => {
+      if (id === 'llama-3.3-70b-versatile') return 1;
+      if (/llama-4/i.test(id)) return 2;
+      if (id === 'llama-3.1-8b-instant') return 3;
+      if (/qwen/i.test(id)) return 4;
+      if (id === 'openai/gpt-oss-20b' || id === 'openai/gpt-oss-120b') return 5;
+      return 6;
+    };
+    const chat = [...chatCandidates].sort((a, b) => priorityScore(a) - priorityScore(b));
+    if (chat.length === 0) {
+      throw new Error('Tài khoản Groq này chưa có model chat nào khả dụng.');
+    }
+    groqModelsCache = { key, chat, whisper };
+    return groqModelsCache;
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      throw new Error('Groq phản hồi quá lâu khi lấy danh sách model.');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function groqTranscribe(wavBase64: string, key: string): Promise<string> {
+  const { whisper } = await discoverGroqModels(key);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     const form = new FormData();
     form.append('file', base64ToWavBlob(wavBase64), 'recording.wav');
-    form.append('model', GROQ_WHISPER_MODEL);
+    form.append('model', whisper);
     form.append('response_format', 'json');
     form.append('temperature', '0');
 
@@ -365,42 +423,61 @@ async function groqTranscribe(wavBase64: string, key: string): Promise<string> {
 }
 
 async function groqChatJson<T>(system: string, user: string, key: string, temperature: number, timeoutMs = 15000): Promise<T> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: GROQ_CHAT_MODEL,
-        temperature,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      const e = await res.json().catch(() => ({}));
-      throw new Error(e?.error?.message || `Lỗi Groq (${res.status})`);
+  const discovered = await discoverGroqModels(key);
+  const candidates = discovered.chat.slice(0, 3);
+  let lastErr: Error = new Error('Không gọi được Groq chat.');
+
+  for (const model of candidates) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        const msg = e?.error?.message || `Lỗi Groq (${res.status})`;
+        lastErr = new Error(msg);
+        if ([400, 404, 429, 500, 503].includes(res.status)) continue;
+        throw lastErr;
+      }
+      const data = await res.json();
+      const raw = String(data?.choices?.[0]?.message?.content ?? '');
+      if (!raw) {
+        lastErr = new Error('Không nhận được kết quả từ Groq.');
+        continue;
+      }
+      const jsonText = raw.match(/\{[\s\S]*\}/)?.[0] ?? raw;
+      const parsed = JSON.parse(jsonText) as T;
+      if (groqModelsCache && groqModelsCache.key === key) {
+        groqModelsCache.chat = [model, ...groqModelsCache.chat.filter((m) => m !== model)];
+      }
+      return parsed;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') {
+        lastErr = new Error('Groq phản hồi quá lâu (15 giây).');
+      } else {
+        lastErr = e as Error;
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    const data = await res.json();
-    const raw = data?.choices?.[0]?.message?.content;
-    if (!raw) throw new Error('Không nhận được kết quả từ Groq.');
-    return JSON.parse(raw) as T;
-  } catch (e) {
-    if ((e as Error).name === 'AbortError') {
-      throw new Error('Groq phản hồi quá lâu (15 giây).');
-    }
-    throw e;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr;
 }
 
 function capScoreByMatch(rawScore: number, textMatch: number): number {
