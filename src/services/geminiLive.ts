@@ -1,9 +1,4 @@
-import {
-  getAzureKey, setAzureKey, getAzureRegion, setAzureRegion, scoreSpeakingAzure,
-} from './azureSpeech';
-export { getAzureKey, setAzureKey, getAzureRegion, setAzureRegion };
-
-// Dịch Việt→Anh (Gemini REST) & chấm điểm speaking (ưu tiên Azure Speech Pronunciation Assessment, dự phòng Gemini Audio).
+// Dịch Việt→Anh & chấm điểm speaking qua Gemini Audio REST (generateContent + inlineData audio/wav).
 const KEY_STORE = 'vibekids_gemini_api_key';
 const LIVE_MODEL_STORE = 'vibekids_gemini_audio_model';
 export const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
@@ -13,7 +8,6 @@ export type Tone = 'polite' | 'casual' | 'formal';
 
 export const getStoredKey = (): string => localStorage.getItem(KEY_STORE) || '';
 export const getGeminiKey = (): string => getStoredKey();
-export const hasSpeakingKey = (): boolean => Boolean(getAzureKey() || getGeminiKey());
 export const setGeminiKey = (k: string) => { const v = k.trim(); if (!v) localStorage.removeItem(KEY_STORE); else localStorage.setItem(KEY_STORE, v); };
 export const getLiveModel = (): string => localStorage.getItem(LIVE_MODEL_STORE) || '';
 export const setLiveModel = (m: string) => localStorage.setItem(LIVE_MODEL_STORE, m.trim());
@@ -72,7 +66,6 @@ export interface SpeakingScore {
   mistakes: string;
   feedbackVi: string;
   tipVi: string;
-  provider?: 'azure' | 'gemini';
 }
 
 export interface PcmResult {
@@ -293,8 +286,10 @@ async function callGeminiJson<T>(
   }
 }
 
-/** Chấm phát âm qua Gemini Audio REST (2 bước Blind ASR + Strict Grader). */
-async function scoreWithGemini(wavBase64: string, target: string, kid: boolean, key: string): Promise<SpeakingScore> {
+/** Chấm phát âm 2 bước: Blind ASR (không thiên lệch) -> Chấm nghiêm khắc + Khóa trần điểm. */
+export async function scoreSpeakingLive(wavBase64: string, target: string, kid = false): Promise<SpeakingScore> {
+  const key = getGeminiKey();
+  if (!key) throw new Error('Chưa có Gemini API Key (bấm ⚙️ để nhập).');
   const model = getLiveModel() || DEFAULT_TEXT_MODEL;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
   const audioPart = { inlineData: { mimeType: 'audio/wav', data: wavBase64 } };
@@ -388,32 +383,5 @@ Trả về JSON gồm: score (số nguyên 0-100), highlights (điểm tốt c�
     mistakes: clean(j.mistakes),
     feedbackVi: clean(j.feedbackVi),
     tipVi: clean(j.tipVi),
-    provider: 'gemini',
   };
-}
-
-/** Chấm phát âm: ưu tiên Azure Speech Pronunciation Assessment (nếu có key), tự dự phòng Gemini Audio. */
-export async function scoreSpeakingLive(wavBase64: string, target: string, kid = false): Promise<SpeakingScore> {
-  const azureKey = getAzureKey();
-  const geminiKey = getGeminiKey();
-
-  if (azureKey) {
-    try {
-      return await scoreSpeakingAzure(wavBase64, target, kid);
-    } catch (azureErr) {
-      if (geminiKey) {
-        try {
-          return await scoreWithGemini(wavBase64, target, kid, geminiKey);
-        } catch (geminiErr) {
-          throw new Error(`Azure: ${(azureErr as Error).message} | Gemini: ${(geminiErr as Error).message}`);
-        }
-      }
-      throw azureErr;
-    }
-  }
-
-  if (!geminiKey) {
-    throw new Error('Chưa có Azure Speech Key hoặc Gemini API Key (bấm ⚙️ để nhập).');
-  }
-  return scoreWithGemini(wavBase64, target, kid, geminiKey);
 }
